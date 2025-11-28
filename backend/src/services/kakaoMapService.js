@@ -621,119 +621,126 @@ class KakaoMapService {
    * @param {Object} markerLimits - 마커 개수 제한 {touristSpots, restaurants, waypoints}
    * @returns {Promise<Array>} 실제 장소 포인트 배열
    */
+  /**
+   * 거리 기반 순환 경로 포인트 생성 (경유지 없이 순수 거리로만 생성)
+   * @param {Object} userLocation - 사용자 시작 위치 {lat, lng, name}
+   * @param {string} themeId - 테마 ID
+   * @param {number} distanceValue - 목표 거리 (km)
+   * @param {number} variationIndex - 경로 변형 인덱스 (0, 1, 2 = 다른 방향)
+   * @param {Object} markerLimits - 마커 제한 (사용 안 함, 하위 호환성 유지)
+   * @returns {Array} 경로 포인트 배열
+   */
   async generatePointsFromLocation(userLocation, themeId, distanceValue = 5.0, variationIndex = 0, markerLimits = null) {
     const startLat = userLocation.lat;
     const startLng = userLocation.lng;
 
-    // 기본 마커 제한 설정
-    if (!markerLimits) {
-      markerLimits = {
-        touristSpots: Math.max(1, Math.floor(distanceValue / 3)),
-        restaurants: Math.max(1, Math.min(3, Math.floor(distanceValue / 2))),
-        waypoints: Math.max(2, Math.min(5, Math.floor(distanceValue / 2)))
-      };
-    }
+    console.log(`🔍 Generating DISTANCE-BASED route (pure circular)`);
+    console.log(`📏 Target Distance: ${distanceValue}km, Variation: ${variationIndex}`);
+    console.log(`📍 Start Location: ${startLat}, ${startLng}`);
 
     try {
-      console.log(`🔍 Searching for places near ${startLat}, ${startLng}...`);
-      console.log(`📏 Distance: ${distanceValue}km, Variation: ${variationIndex}`);
-      console.log(`📊 Marker Limits:`, markerLimits);
+      // 거리 기반 순환 경로 생성: 원형 경로를 만들어 정확한 거리 달성
+      // 변형 인덱스에 따라 다른 방향으로 생성 (북쪽, 동쪽, 남쪽 시작)
 
-      // 테마별 데이터 소스 및 검색 설정
-      const themeConfig = {
-        'beach': {
-          dataSource: 'local',  // 공공데이터 사용
-          type: 'touristSpots',
-          radius: 1500,
-          name: '관광명소'
-        },
-        'night-view': {
-          dataSource: 'local',  // 공공데이터 사용
-          type: 'touristSpots',
-          radius: 2000,
-          name: '전망대/야경'
-        },
-        'urban-healing': {
-          dataSource: 'kakao',  // 카카오 API 유지
-          category: 'CE7',
-          radius: 1000,
-          name: '카페'
-        },
-        'view-food': {
-          dataSource: 'local',  // 공공데이터 사용
-          type: 'restaurants',
-          radius: 1500,
-          name: '음식점'
-        }
-      };
+      const targetDistanceKm = distanceValue;
+      const radiusKm = targetDistanceKm / (2 * Math.PI); // 원의 둘레 = 2πr
 
-      const config = themeConfig[themeId] || themeConfig['view-food'];
+      // 1km = 대략 0.009도 (위도), 0.011도 (경도, 부산 기준)
+      const latDegreePerKm = 0.009;
+      const lngDegreePerKm = 0.011;
 
-      // 거리에 따라 검색 반경 조정
-      const baseRadius = config.radius;
-      const adjustedRadius = Math.min(Math.round(baseRadius * (distanceValue / 5)), 3000);
+      const radiusLat = radiusKm * latDegreePerKm;
+      const radiusLng = radiusKm * lngDegreePerKm;
 
-      // 관광지와 음식점을 별도로 검색
-      let touristSpots = [];
-      let restaurants = [];
+      // 변형 인덱스에 따라 다른 시작 각도 설정
+      const angleOffsets = [0, 120, 240]; // 0도(북), 120도(동남), 240도(서남)
+      const startAngle = angleOffsets[variationIndex % 3];
 
-      // 1. 관광지 검색 (공공데이터)
-      touristSpots = localDataService.searchNearbyTouristSpots(startLat, startLng, adjustedRadius);
-      console.log(`🏛️ Found ${touristSpots.length} tourist spots`);
+      // 원형 경로 생성 (8개 포인트로 부드러운 원 만들기)
+      const numPoints = 8;
+      const points = [];
 
-      // 2. 음식점 검색 (공공데이터)
-      if (config.type === 'restaurants' || themeId === 'view-food') {
-        restaurants = localDataService.searchNearbyRestaurants(startLat, startLng, adjustedRadius);
-        console.log(`🍽️ Found ${restaurants.length} restaurants`);
-      }
+      // 시작점 추가
+      points.push({
+        lat: startLat,
+        lng: startLng,
+        name: userLocation.name || '출발지',
+        type: 'start'
+      });
 
-      // 3. 마커 개수 제한 적용
-      const limitedTouristSpots = touristSpots.slice(0, markerLimits.touristSpots);
-      const limitedRestaurants = restaurants.slice(0, markerLimits.restaurants);
+      // 원 둘레를 따라 포인트 생성
+      for (let i = 1; i <= numPoints; i++) {
+        const angle = (startAngle + (360 / numPoints) * i) * (Math.PI / 180);
+        const pointLat = startLat + radiusLat * Math.sin(angle);
+        const pointLng = startLng + radiusLng * Math.cos(angle);
 
-      console.log(`✂️ Limited to ${limitedTouristSpots.length} tourist spots, ${limitedRestaurants.length} restaurants`);
-
-      // 4. 경유지 구성: 관광지가 있으면 관광지 우선, 없으면 음식점만
-      let waypoints = [];
-
-      if (limitedTouristSpots.length > 0) {
-        // 관광지가 있는 경우: 관광지 추가 (type을 명시적으로 지정)
-        waypoints = limitedTouristSpots.map(spot => ({ ...spot, type: 'touristSpot' }));
-
-        // 관광지 근처 음식점 추가 (각 관광지마다 가장 가까운 음식점 1개)
-        limitedTouristSpots.forEach(spot => {
-          const nearbyRestaurant = this.findClosestPlace(spot, limitedRestaurants);
-          if (nearbyRestaurant && !waypoints.find(w => w.name === nearbyRestaurant.name)) {
-            waypoints.push({ ...nearbyRestaurant, type: 'restaurant' });
-          }
+        points.push({
+          lat: pointLat,
+          lng: pointLng,
+          name: `경유지 ${i}`,
+          type: 'waypoint'
         });
-      } else {
-        // 관광지가 없는 경우: 음식점만 표시
-        waypoints = limitedRestaurants.map(r => ({ ...r, type: 'restaurant' }));
       }
 
-      if (waypoints.length === 0) {
-        console.warn('⚠️ No places found, using fallback pattern');
-        return this.generateFallbackPoints(userLocation, distanceValue);
-      }
+      // 마지막에 시작점으로 돌아오기
+      points.push({
+        lat: startLat,
+        lng: startLng,
+        name: userLocation.name || '도착지',
+        type: 'end'
+      });
 
-      console.log(`✅ Final waypoints: ${waypoints.length} places`);
-
-      // 거리 기반으로 정렬하고 다양한 방향의 장소 선택 (순환 코스를 위해)
-      const selectedPlaces = this.selectDiversePlaces(waypoints, startLat, startLng, Math.min(waypoints.length, markerLimits.waypoints), variationIndex);
-
-      const points = [
-        { lat: startLat, lng: startLng, name: userLocation.name || '출발지', type: 'start' },
-        ...selectedPlaces.map(p => ({ ...p, type: p.type || 'waypoint' }))
-      ];
-
-      console.log('Selected waypoints:', selectedPlaces.map(p => p.name));
+      console.log(`✅ Generated ${points.length} points for circular route`);
+      console.log(`   Radius: ${radiusKm.toFixed(2)}km, Start Angle: ${startAngle}°`);
 
       return points;
     } catch (error) {
-      console.error('Error generating points from location:', error);
-      return this.generateFallbackPoints(userLocation, distanceValue);
+      console.error('Error generating distance-based points:', error);
+      return this.generateFallbackDistanceBasedPoints(userLocation, distanceValue, variationIndex);
     }
+  }
+
+  /**
+   * Fallback: 거리 기반 포인트 생성 실패 시 간단한 정사각형 경로
+   */
+  generateFallbackDistanceBasedPoints(userLocation, distanceValue, variationIndex = 0) {
+    const startLat = userLocation.lat;
+    const startLng = userLocation.lng;
+
+    // 정사각형 경로: 각 변이 전체 거리의 1/4
+    const sideLength = distanceValue / 4;
+    const latOffset = sideLength * 0.009;
+    const lngOffset = sideLength * 0.011;
+
+    // 변형에 따라 시작 방향 변경
+    const directions = [
+      // Variation 0: 북쪽 -> 동쪽 -> 남쪽 -> 서쪽
+      [
+        { lat: startLat + latOffset, lng: startLng },
+        { lat: startLat + latOffset, lng: startLng + lngOffset },
+        { lat: startLat, lng: startLng + lngOffset }
+      ],
+      // Variation 1: 동쪽 -> 남쪽 -> 서쪽 -> 북쪽
+      [
+        { lat: startLat, lng: startLng + lngOffset },
+        { lat: startLat - latOffset, lng: startLng + lngOffset },
+        { lat: startLat - latOffset, lng: startLng }
+      ],
+      // Variation 2: 남쪽 -> 서쪽 -> 북쪽 -> 동쪽
+      [
+        { lat: startLat - latOffset, lng: startLng },
+        { lat: startLat - latOffset, lng: startLng - lngOffset },
+        { lat: startLat, lng: startLng - lngOffset }
+      ]
+    ];
+
+    const waypoints = directions[variationIndex % 3];
+
+    return [
+      { lat: startLat, lng: startLng, name: userLocation.name || '출발지', type: 'start' },
+      ...waypoints.map((wp, i) => ({ ...wp, name: `경유지 ${i + 1}`, type: 'waypoint' })),
+      { lat: startLat, lng: startLng, name: userLocation.name || '도착지', type: 'end' }
+    ];
   }
 
   /**
