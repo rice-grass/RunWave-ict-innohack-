@@ -4,17 +4,17 @@ import runwaveLogo from "../../image/image.png";
 
 const loadingMessages = [
   {
-    emoji: '🏃',
+    emoji: '',
     title: '테마 기반 코스를 준비하고 있어요',
     subtitle: '주변 포토 스팟을 분석하는 중이에요...'
   },
   {
-    emoji: '🏃',
+    emoji: '',
     title: '당신에게 딱 맞는 러닝 분위기를 분석 중이에요',
     subtitle: '달리기 성향에 맞춰 추천 코스를 정렬하고 있어요...'
   },
   {
-    emoji: '✨',
+    emoji: '',
     title: '최적의 러닝 루트를 완성하고 있어요',
     subtitle: '나만의 커스텀 코스가 곧 완성됩니다...'
   }

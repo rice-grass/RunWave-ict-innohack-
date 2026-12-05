@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import './ThemeSelectorPage.css';
 import runwaveLogo from "../../image/image.png";
-import image212 from "../../image/image-212.png";
-import imageA from "../../image/a.png";
-import imageB from "../../image/b.png";
+import image212 from "../../image/212.png";
+import imageA from "../../image/image-removebg-preview (1).png";
+import imageB from "../../image/a.png";
 import theme1 from "../../image/1.webp";
 import theme2 from "../../image/2.webp";
 import theme3 from "../../image/3.jpg";
@@ -13,10 +13,10 @@ export const ThemeSelectorPage = () => {
   const [selectedTheme, setSelectedTheme] = useState(null);
 
   const themes = [
-    { id: 1, name: 'urban-healing', title: '도심 속\n힐링런', emoji: '🏙️', image: theme1 },
-    { id: 2, name: 'night-view', title: '활홀한\n야경런', emoji: '✨', image: theme2 },
-    { id: 3, name: 'view-food', title: '인생샷\n포토런', emoji: '📸', image: theme3 },
-    { id: 4, name: 'beach', title: '뷰 맛집\n해변런', emoji: '🌊', image: theme4 }
+    { id: 1, name: 'urban-healing', title: '도심 속\n힐링런', emoji: '', image: theme1 },
+    { id: 2, name: 'night-view', title: '활홀한\n야경런', emoji: '', image: theme2 },
+    { id: 3, name: 'view-food', title: '인생샷\n포토런', emoji: '', image: theme3 },
+    { id: 4, name: 'beach', title: '뷰 맛집\n해변런', emoji: '', image: theme4 }
   ];
 
   const handleThemeSelect = (themeId) => {
@@ -57,7 +57,7 @@ export const ThemeSelectorPage = () => {
       {/* 제목 */}
       <div className="page-title">
         <div className="step-label">Step1</div>
-        <div className="step-description">Location</div>
+        <div className="step-description">장소 선택</div>
       </div>
 
       {/* 테마 그리드 */}
@@ -108,7 +108,7 @@ export const ThemeSelectorPage = () => {
           </div>
           <div className="nav-tab">
             <img src={imageB} alt="Log" className="nav-icon" />
-            <div className="nav-label">OASIS</div>
+            <div className="nav-label">LOG</div>
           </div>
         </div>
       </div>

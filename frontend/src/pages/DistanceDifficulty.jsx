@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import './DistanceDifficulty.css';
 import runwaveLogo from "../../image/image.png";
-import image212 from "../../image/image-212.png";
-import imageA from "../../image/a.png";
-import imageB from "../../image/b.png";
+import image212 from "../../image/212.png";
+import imageA from "../../image/image-removebg-preview (1).png";
+import imageB from "../../image/a.png";
 
 export const DistanceDifficulty = () => {
   const [distance, setDistance] = useState(5.0);
@@ -95,7 +95,7 @@ export const DistanceDifficulty = () => {
           </div>
           <div className="nav-tab">
             <img src={imageB} alt="Log" className="nav-icon" />
-            <div className="nav-label">OASIS</div>
+            <div className="nav-label">LOG</div>
           </div>
         </div>
       </div>

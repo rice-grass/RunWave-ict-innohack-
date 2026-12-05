@@ -3,9 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { runningAPI } from '../services/api';
 import KakaoMapDisplay from '../components/KakaoMapDisplay';
 import runwaveLogo from '../../image/image.png';
-import image212 from '../../image/image-212.png';
-import imageA from '../../image/a.png';
-import imageB from '../../image/b.png';
+import image212 from '../../image/212.png';
+import imageA from '../../image/o.png';
+import imageB from '../../image/a.png';
 import './OasisMatching.css';
 
 function OasisMatching() {
@@ -285,7 +285,7 @@ function OasisMatching() {
       {/* 하단 네비게이션 – 기존 스타일 유지, OASIS 탭 active */}
       <div className="bottom-nav">
         <div className="nav-tabs">
-          <div className="nav-tab" onClick={() => navigate('/course-result')}>
+          <div className="nav-tab active" onClick={() => navigate('/course-result')}>
             <img src={image212} alt="Run" className="nav-icon" />
             <div className="nav-label">RUN</div>
           </div>

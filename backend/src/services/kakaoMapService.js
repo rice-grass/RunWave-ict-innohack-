@@ -1,7 +1,5 @@
 import axios from 'axios';
 import dotenv from 'dotenv';
-import localDataService from './localDataService.js';
-import { getGoogleDirectionsService } from './googleDirectionsService.js';
 
 dotenv.config();
 
@@ -12,20 +10,102 @@ class KakaoMapService {
     this.localApiUrl = 'https://dapi.kakao.com/v2/local';
     this.naviApiUrl = 'https://apis-navi.kakaomobility.com/v1';
     this.tmapApiUrl = 'https://apis.openapi.sk.com/tmap/routes';
-    this.googleDirectionsService = getGoogleDirectionsService();
   }
 
   /**
    * 카카오 Local API로 주소 검색
-   * @param {number} lat - 위도
-   * @param {number} lng - 경도
-   * @returns {Promise<Object>} 주소 정보
+   * @param {string} query - 검색어
+   * @param {Object} options - 추가 옵션
+   * @returns {Promise<Object>} 검색 결과
    */
-  async getAddressFromCoords(lat, lng) {
+  async searchAddress(query, options = {}) {
+    try {
+      const response = await axios.get(`${this.localApiUrl}/search/address.json`, {
+        headers: {
+          Authorization: `KakaoAK ${this.restApiKey}`
+        },
+        params: {
+          query,
+          size: options.size || 10,
+          page: options.page || 1
+        }
+      });
+
+      return response.data;
+    } catch (error) {
+      console.error('Error searching address:', error.response?.data || error.message);
+      throw error;
+    }
+  }
+
+  /**
+   * 카카오 Local API로 키워드 검색
+   * @param {string} query - 검색어
+   * @param {Object} options - 좌표, 반경 등
+   * @returns {Promise<Object>} 검색 결과
+   */
+  async searchKeyword(query, options = {}) {
+    try {
+      const response = await axios.get(`${this.localApiUrl}/search/keyword.json`, {
+        headers: {
+          Authorization: `KakaoAK ${this.restApiKey}`
+        },
+        params: {
+          query,
+          x: options.x,
+          y: options.y,
+          radius: options.radius,
+          category_group_code: options.category_group_code,
+          size: options.size || 15
+        }
+      });
+
+      return response.data;
+    } catch (error) {
+      console.error('Error searching keyword:', error.response?.data || error.message);
+      throw error;
+    }
+  }
+
+  /**
+   * 카카오 Local API로 카테고리 검색
+   * @param {string} categoryGroupCode - 카테고리 그룹 코드
+   * @param {Object} options - 좌표, 반경 등
+   * @returns {Promise<Object>} 검색 결과
+   */
+  async searchCategory(categoryGroupCode, options = {}) {
+    try {
+      const response = await axios.get(`${this.localApiUrl}/search/category.json`, {
+        headers: {
+          Authorization: `KakaoAK ${this.restApiKey}`
+        },
+        params: {
+          category_group_code: categoryGroupCode,
+          x: options.x,
+          y: options.y,
+          radius: options.radius,
+          size: options.size || 15
+        }
+      });
+
+      return response.data;
+    } catch (error) {
+      console.error('Error searching category:', error.response?.data || error.message);
+      throw error;
+    }
+  }
+
+  /**
+   * 카카오 Local API로 좌표 -> 행정동 정보 조회
+   * @param {number} lat
+   * @param {number} lng
+   * @returns {Promise<Object>} 행정동 정보
+   */
+  async getRegionByCoords(lat, lng) {
     try {
       const response = await axios.get(`${this.localApiUrl}/geo/coord2address.json`, {
         headers: {
-          'Authorization': `KakaoAK ${this.restApiKey}`
+          Authorization: `KakaoAK ${this.restApiKey}`
         },
         params: {
           x: lng,
@@ -43,305 +123,237 @@ class KakaoMapService {
       }
       return { address: '주소 없음', roadAddress: '', region: '부산' };
     } catch (error) {
-      console.error('Error getting address from coords:', error.message);
+      console.error('Error getting region by coords:', error.response?.data || error.message);
       return { address: '주소 없음', roadAddress: '', region: '부산' };
     }
   }
 
   /**
-   * SK Tmap API를 사용한 실제 보행자 경로 생성 (실제 도보 가능 경로)
-   * @param {Object} origin - 출발지 {lat, lng, name}
-   * @param {Object} destination - 도착지 {lat, lng, name}
-   * @returns {Promise<Object>} 보행자 경로 정보
+   * 카카오 도보 길찾기 API 호출
+   * @param {Object} start - 시작 좌표 { lat, lng }
+   * @param {Object} end - 도착 좌표 { lat, lng }
+   * @param {Array} waypoints - 경유지 배열 [{ lat, lng }]
+   * @returns {Promise<Object>} 경로 정보
    */
-  async getTmapPedestrianRoute(origin, destination) {
+  async getWalkingRoute(start, end, waypoints = []) {
     try {
-      if (!this.tmapApiKey || this.tmapApiKey === 'your_tmap_api_key_here') {
-        console.warn('⚠️ Tmap API key not configured, using fallback');
-        return { success: false };
-      }
+      console.log('🚶 Calling Kakao Mobility Walking Route API...');
+      console.log('Start:', start);
+      console.log('End:', end);
+      console.log('Waypoints:', waypoints.length);
 
-      console.log('🚶 SK Tmap Pedestrian API - 보행자 경로 요청');
-      console.log('출발:', origin);
-      console.log('도착:', destination);
-
-      const requestData = {
-        startX: String(origin.lng),
-        startY: String(origin.lat),
-        endX: String(destination.lng),
-        endY: String(destination.lat),
-        startName: origin.name || '출발지',
-        endName: destination.name || '도착지',
-        reqCoordType: 'WGS84GEO',
-        resCoordType: 'WGS84GEO',
-        searchOption: '0' // 0: 추천, 1: 최단거리, 2: 최소시간
-      };
+      // 카카오 Directions API (POST 방식)
+      const waypointsArray = waypoints && waypoints.length > 0
+        ? waypoints.map(wp => ({ x: wp.lng, y: wp.lat, name: wp.name || '경유지' }))
+        : [];
 
       const response = await axios.post(
-        `${this.tmapApiUrl}/pedestrian?version=1`,
-        requestData,
+        'https://apis-navi.kakaomobility.com/v1/directions',
+        {
+          origin: {
+            x: start.lng,
+            y: start.lat
+          },
+          destination: {
+            x: end.lng,
+            y: end.lat
+          },
+          waypoints: waypointsArray,
+          priority: 'RECOMMEND',
+          car_fuel: 'GASOLINE',
+          car_hipass: false,
+          alternatives: false,
+          road_details: false
+        },
         {
           headers: {
-            'Accept': 'application/json',
-            'Content-Type': 'application/json',
-            'appKey': this.tmapApiKey
+            Authorization: `KakaoAK ${this.restApiKey}`,
+            'Content-Type': 'application/json'
           }
         }
       );
 
-      if (response.data && response.data.features) {
-        const features = response.data.features;
-        const allPoints = [];
-        let totalDistance = 0;
-        let totalTime = 0;
-
-        // GeoJSON 형식에서 경로 포인트 추출
-        features.forEach(feature => {
-          if (feature.geometry && feature.geometry.type === 'LineString') {
-            const coordinates = feature.geometry.coordinates;
-            coordinates.forEach(coord => {
-              allPoints.push({
-                lng: coord[0],
-                lat: coord[1]
-              });
-            });
-          }
-
-          // 거리 및 시간 정보 수집
-          if (feature.properties) {
-            totalDistance += feature.properties.distance || 0;
-            totalTime += feature.properties.time || 0;
-          }
-        });
-
-        console.log(`✅ Tmap Pedestrian API 성공: ${allPoints.length}개 포인트, ${(totalDistance / 1000).toFixed(1)}km`);
-
-        return {
-          success: true,
-          distance: totalDistance, // meters
-          duration: totalTime, // seconds
-          points: allPoints
-        };
+      const routes = response.data.routes;
+      if (!routes || routes.length === 0) {
+        console.warn('No routes found from Kakao Walking API');
+        return { success: false, reason: 'NO_ROUTE' };
       }
 
-      console.warn('⚠️ Tmap API에서 경로를 찾지 못함');
-      return { success: false };
+      const route = routes[0];
+      const sections = route.sections || [];
 
-    } catch (error) {
-      console.error('❌ Tmap Pedestrian API 오류:', error.response?.data || error.message);
-      return { success: false };
-    }
-  }
-
-  /**
-   * Kakao Mobility Navi API를 사용한 실제 도보 경로 생성
-   * @param {Object} origin - 출발지 {lat, lng}
-   * @param {Object} destination - 도착지 {lat, lng}
-   * @param {Array} waypoints - 경유지 (최대 5개)
-   * @returns {Promise<Object>} 도보 경로 정보
-   */
-  async getWalkingRouteWithNaviAPI(origin, destination, waypoints = []) {
-    try {
-      console.log('🚶 Kakao Mobility Navi API - 도보 경로 요청');
-      console.log('출발:', origin);
-      console.log('도착:', destination);
-      console.log('경유지:', waypoints.length);
-
-      // Kakao Navi API 요청 형식: origin=lng,lat&destination=lng,lat&waypoints=lng1,lat1|lng2,lat2
-      const params = {
-        origin: `${origin.lng},${origin.lat}`,
-        destination: `${destination.lng},${destination.lat}`,
-        priority: 'RECOMMEND', // RECOMMEND, TIME, DISTANCE
-        road_type: 'BIKE', // BIKE는 도보/자전거 도로 우선
-      };
-
-      // 경유지가 있으면 추가 (최대 5개)
-      if (waypoints.length > 0) {
-        const waypointsStr = waypoints
-          .slice(0, 5)
-          .map(wp => `${wp.lng},${wp.lat}`)
-          .join('|');
-        params.waypoints = waypointsStr;
-      }
-
-      const response = await axios.get(`${this.naviApiUrl}/directions`, {
-        headers: {
-          'Authorization': `KakaoAK ${this.restApiKey}`,
-          'Content-Type': 'application/json'
-        },
-        params
-      });
-
-      if (response.data && response.data.routes && response.data.routes.length > 0) {
-        const route = response.data.routes[0];
-        const sections = route.sections || [];
-
-        // 모든 섹션의 경로 포인트 수집
-        const allPoints = [];
-        let totalDistance = 0;
-        let totalDuration = 0;
-
-        sections.forEach(section => {
-          totalDistance += section.distance || 0;
-          totalDuration += section.duration || 0;
-
-          // 각 섹션의 도로 정보에서 경로 포인트 추출
-          if (section.roads && section.roads.length > 0) {
-            section.roads.forEach(road => {
-              if (road.vertexes && road.vertexes.length > 0) {
-                // vertexes는 [lng, lat, lng, lat, ...] 형식
-                for (let i = 0; i < road.vertexes.length; i += 2) {
-                  allPoints.push({
-                    lng: road.vertexes[i],
-                    lat: road.vertexes[i + 1]
-                  });
-                }
-              }
-            });
-          }
-        });
-
-        console.log(`✅ Navi API 경로 생성 완료: ${allPoints.length}개 포인트, ${(totalDistance / 1000).toFixed(1)}km`);
-
-        return {
-          success: true,
-          distance: totalDistance, // meters
-          duration: totalDuration, // seconds
-          points: allPoints
-        };
-      }
-
-      console.warn('⚠️ Navi API에서 경로를 찾지 못함, Fallback 사용');
-      return this.getWalkingRouteFallback(origin, destination, waypoints);
-
-    } catch (error) {
-      console.error('❌ Kakao Navi API 오류:', error.response?.data || error.message);
-      console.log('🔄 Fallback 경로 생성 사용');
-      return this.getWalkingRouteFallback(origin, destination, waypoints);
-    }
-  }
-
-  /**
-   * Fallback: 간소화된 자연스러운 경로 생성 (Bezier curve 사용)
-   * @param {Object} origin - 출발지 {lat, lng}
-   * @param {Object} destination - 도착지 {lat, lng}
-   * @param {Array} waypoints - 경유지
-   * @returns {Promise<Object>} 도보 경로 정보
-   */
-  async getWalkingRouteFallback(origin, destination, waypoints = []) {
-    try {
-      const allPoints = [];
-
-      // 시작점 추가
-      allPoints.push({ lat: origin.lat, lng: origin.lng });
-
-      // 각 구간마다 부드러운 곡선으로 연결
-      let currentPoint = origin;
-      const allWaypoints = waypoints.length > 0 ? waypoints : [];
-      allWaypoints.push(destination);
-
-      allWaypoints.forEach(nextPoint => {
-        const intermediatePoints = this.generateSmoothPath(currentPoint, nextPoint);
-        allPoints.push(...intermediatePoints);
-        currentPoint = nextPoint;
-      });
-
-      // 거리 계산
+      const points = [];
       let totalDistance = 0;
-      for (let i = 0; i < allPoints.length - 1; i++) {
-        totalDistance += this.calculateDistance(
-          allPoints[i].lat, allPoints[i].lng,
-          allPoints[i + 1].lat, allPoints[i + 1].lng
-        );
+      let totalDuration = 0;
+
+      sections.forEach(section => {
+        const roads = section.roads || [];
+        roads.forEach(road => {
+          const vertexes = road.vertexes || [];
+          for (let i = 0; i < vertexes.length; i += 2) {
+            const lng = vertexes[i];
+            const lat = vertexes[i + 1];
+            points.push({ lat, lng });
+          }
+          totalDistance += road.distance || 0;
+          totalDuration += road.duration || 0;
+        });
+      });
+
+      if (points.length === 0) {
+        console.warn('No route points found, using direct line');
+        return { success: false, reason: 'NO_POINTS' };
       }
 
-      // 도보 속도 기준 (평균 5km/h)
-      const walkingSpeed = 5;
-      const duration = (totalDistance / walkingSpeed) * 3600;
+      console.log(
+        `✅ Kakao walking route: ${points.length} points, ${(totalDistance / 1000).toFixed(1)}km`
+      );
 
       return {
         success: true,
-        distance: totalDistance * 1000,
-        duration: duration,
-        points: allPoints
+        points,
+        distance: totalDistance,
+        duration: totalDuration
       };
     } catch (error) {
-      console.error('Error generating fallback walking route:', error.message);
-      return { success: false, points: [] };
+      console.error(
+        'Error getting walking route from Kakao:',
+        error.response?.data || error.message
+      );
+      return { success: false, reason: 'ERROR', error: error.message };
     }
   }
 
   /**
-   * 도보 경로 생성 - 여러 API를 시도하여 최상의 보행자 경로 제공
-   * 우선순위: 1) Google Directions API (도보 모드, 가장 안정적)
-   *          2) SK Tmap Pedestrian API (실제 보행 가능 경로)
-   *          3) Kakao Navi API (BIKE road_type)
-   *          4) Bezier Curve Fallback (부드러운 예상 경로)
+   * Tmap 보행자 경로 API 호출
+   * @param {Object} start - 시작 좌표 { lat, lng }
+   * @param {Object} end - 도착 좌표 { lat, lng }
+   * @param {Array} waypoints - 경유지 배열 [{ lat, lng }]
+   * @returns {Promise<Object>} 경로 정보
    */
-  async getWalkingRoute(origin, destination, waypoints = []) {
-    // 1순위: Google Directions API (가장 안정적이고 정확함)
-    console.log('🔄 Trying Google Directions API...');
-    const googleResult = await this.googleDirectionsService.getWalkingRoute(origin, destination, waypoints);
-    if (googleResult.success) {
-      console.log('✅ Using Google Directions API for walking route');
-      return googleResult;
-    }
+  async getTmapWalkingRoute(start, end, waypoints = []) {
+    try {
+      console.log('🚶 Calling Tmap Pedestrian Route API...');
+      console.log('Start:', start);
+      console.log('End:', end);
+      console.log('Waypoints:', waypoints.length);
 
-    // 2순위: 경유지가 없는 경우, SK Tmap Pedestrian API 사용 (가장 정확한 보행자 경로)
-    if (waypoints.length === 0) {
-      const tmapResult = await this.getTmapPedestrianRoute(origin, destination);
-      if (tmapResult.success) {
-        console.log('✅ Using Tmap Pedestrian API for accurate walking route');
-        return tmapResult;
-      }
-    }
+      const startX = start.lng;
+      const startY = start.lat;
+      const endX = end.lng;
+      const endY = end.lat;
 
-    // 3순위: Tmap 실패 또는 경유지가 있는 경우, Kakao Navi API 시도
-    console.log('🔄 Trying Kakao Navi API...');
-    return this.getWalkingRouteWithNaviAPI(origin, destination, waypoints);
+      const passList = waypoints
+        .map(wp => `${wp.lng},${wp.lat}`)
+        .join('_');
+
+      const response = await axios.post(
+        `${this.tmapApiUrl}/pedestrian`,
+        {
+          startX,
+          startY,
+          endX,
+          endY,
+          passList,
+          reqCoordType: 'WGS84GEO',
+          resCoordType: 'WGS84GEO',
+          startName: '출발지',
+          endName: '도착지'
+        },
+        {
+          headers: {
+            'Content-Type': 'application/json',
+            appKey: this.tmapApiKey
+          }
+        }
+      );
+
+      const features = response.data.features || [];
+      const points = [];
+      let totalDistance = 0;
+      let totalDuration = 0;
+
+      features.forEach(feature => {
+        const geometry = feature.geometry;
+        const properties = feature.properties;
+
+        if (geometry.type === 'LineString') {
+          geometry.coordinates.forEach(coord => {
+            const [lng, lat] = coord;
+            points.push({ lat, lng });
+          });
+        }
+
+        if (properties) {
+          totalDistance += properties.distance || 0;
+          totalDuration += properties.time || 0;
+        }
+      });
+
+      const centerLat =
+        points.reduce((sum, p) => sum + p.lat, 0) / points.length;
+      const centerLng =
+        points.reduce((sum, p) => sum + p.lng, 0) / points.length;
+
+      console.log(
+        `✅ Tmap route: ${points.length} points, ${(totalDistance / 1000).toFixed(
+          1
+        )}km`
+      );
+
+      return {
+        success: true,
+        points,
+        distance: totalDistance,
+        duration: totalDuration,
+        center: { lat: centerLat, lng: centerLng }
+      };
+    } catch (error) {
+      console.error(
+        'Error getting walking route from Tmap:',
+        error.response?.data || error.message
+      );
+      return { success: false, reason: 'ERROR', error: error.message };
+    }
   }
 
   /**
-   * 두 점 사이를 부드러운 곡선으로 연결
-   * @param {Object} start - 시작점 {lat, lng}
-   * @param {Object} end - 끝점 {lat, lng}
-   * @returns {Array} 중간 포인트 배열
+   * 러닝 코스 생성을 위한 통합 경로 생성 함수
+   * - Tmap 우선 사용, 실패 시 Kakao Navi 사용
+   * @param {Object} start - 시작 좌표 { lat, lng }
+   * @param {Object} end - 도착 좌표 { lat, lng }
+   * @param {Array} waypoints - 경유지 배열 [{ lat, lng }]
+   * @returns {Promise<Object>} 경로 정보
    */
-  generateSmoothPath(start, end) {
-    const points = [];
-    const segments = 8; // 구간당 포인트 개수
-
-    // 약간의 곡선을 만들기 위한 제어점 생성
-    const midLat = (start.lat + end.lat) / 2;
-    const midLng = (start.lng + end.lng) / 2;
-
-    // 수직 방향으로 약간 오프셋 (자연스러운 경로를 위해)
-    const perpLat = -(end.lng - start.lng) * 0.15;
-    const perpLng = (end.lat - start.lat) * 0.15;
-
-    const controlLat = midLat + perpLat;
-    const controlLng = midLng + perpLng;
-
-    // Quadratic Bezier curve로 부드러운 경로 생성
-    for (let i = 0; i <= segments; i++) {
-      const t = i / segments;
-      const lat = Math.pow(1 - t, 2) * start.lat +
-                 2 * (1 - t) * t * controlLat +
-                 Math.pow(t, 2) * end.lat;
-      const lng = Math.pow(1 - t, 2) * start.lng +
-                 2 * (1 - t) * t * controlLng +
-                 Math.pow(t, 2) * end.lng;
-
-      points.push({ lat, lng });
+  async getBestWalkingRoute(start, end, waypoints = []) {
+    // 1. Tmap 먼저 시도
+    const tmapRoute = await this.getTmapWalkingRoute(start, end, waypoints);
+    if (tmapRoute.success && tmapRoute.points && tmapRoute.points.length > 0) {
+      console.log('✅ Using Tmap route');
+      return tmapRoute;
     }
 
-    return points;
+    // 2. 실패 시 Kakao Navi 사용
+    const kakaoRoute = await this.getWalkingRoute(start, end, waypoints);
+    if (kakaoRoute.success && kakaoRoute.points && kakaoRoute.points.length > 0) {
+      console.log('✅ Using Kakao route');
+      return kakaoRoute;
+    }
+
+    console.warn('⚠️ No valid route found from both Tmap and Kakao. Using fallback.');
+    return {
+      success: false,
+      points: [],
+      distance: 0,
+      duration: 0,
+      center: { lat: start.lat, lng: start.lng }
+    };
   }
 
   /**
-   * 러닝 코스 생성 (카카오 API 활용)
-   * @param {Object} start - 시작 지점 {lat, lng, name}
-   * @param {Object} end - 종료 지점 {lat, lng, name}
+   * 러닝용 순환 코스 생성 (start -> waypoints... -> start)
+   * @param {Object} start - 시작 좌표
+   * @param {Object} end - 도착 좌표 (순환이면 start와 동일)
    * @param {Array} waypoints - 경유지 배열
    * @param {string} targetDistance - 목표 거리 (예: '5km')
    * @returns {Promise<Object>} 경로 정보
@@ -364,10 +376,9 @@ class KakaoMapService {
         allWaypoints.push(end);
       }
 
-      // 각 구간별로 카카오 API 호출해서 실제 도보 경로 가져오기
-      const allRoutePoints = [{ lat: start.lat, lng: start.lng, name: start.name }];
       let totalDistance = 0;
       let totalDuration = 0;
+      const allRoutePoints = [];
 
       // 경유지가 너무 많으면 일부만 사용 (카카오 API 제한)
       const selectedWaypoints = allWaypoints.length > 3
@@ -380,31 +391,31 @@ class KakaoMapService {
         console.log(`🚶 Fetching route segment ${i + 1}/${selectedWaypoints.length}...`);
 
         // 카카오 도보 경로 API 호출
-        const routeResult = await this.getWalkingRoute(currentPoint, nextPoint, []);
+        const segmentRoute = await this.getWalkingRoute(currentPoint, nextPoint, []);
 
-        if (routeResult.success && routeResult.points.length > 0) {
-          // API에서 받은 상세 경로 포인트 추가
-          routeResult.points.forEach(point => {
-            allRoutePoints.push({
-              lat: point.lat,
-              lng: point.lng,
-              name: `경로 포인트 ${allRoutePoints.length}`
-            });
-          });
-          totalDistance += routeResult.distance;
-          totalDuration += routeResult.duration;
+        if (segmentRoute.success && segmentRoute.points && segmentRoute.points.length > 0) {
+          segments.push(segmentRoute);
+          totalDistance += segmentRoute.distance || 0;
+          totalDuration += segmentRoute.duration || 0;
+
+          // 포인트 연결 (중복 제거)
+          if (allRoutePoints.length === 0) {
+            allRoutePoints.push(...segmentRoute.points);
+          } else {
+            const lastPoint = allRoutePoints[allRoutePoints.length - 1];
+            const newPoints = segmentRoute.points.filter(
+              p => p.lat !== lastPoint.lat || p.lng !== lastPoint.lng
+            );
+            allRoutePoints.push(...newPoints);
+          }
         } else {
-          // API 실패시 직선으로 연결
-          console.warn(`⚠️ Kakao API failed for segment ${i + 1}, using straight line`);
+          console.warn(`⚠️ Failed to get route segment ${i + 1}`);
+          // 실패한 경우 대략적인 직선 경로로 대체
           allRoutePoints.push({
             lat: nextPoint.lat,
-            lng: nextPoint.lng,
-            name: nextPoint.name
+            lng: nextPoint.lng
           });
-          totalDistance += this.calculateDistance(
-            currentPoint.lat, currentPoint.lng,
-            nextPoint.lat, nextPoint.lng
-          ) * 1000; // km to meters
+          totalDistance += this.estimateDistance(currentPoint.lat, currentPoint.lng, nextPoint.lat, nextPoint.lng) * 1000; // km to meters
         }
 
         currentPoint = nextPoint;
@@ -417,21 +428,33 @@ class KakaoMapService {
           console.log('🔄 Creating return route to start...');
           const returnRoute = await this.getWalkingRoute(lastWaypoint, start, []);
 
-          if (returnRoute.success && returnRoute.points.length > 0) {
-            returnRoute.points.forEach(point => {
-              allRoutePoints.push({ lat: point.lat, lng: point.lng, name: '돌아오는 길' });
-            });
-            totalDistance += returnRoute.distance;
-            totalDuration += returnRoute.duration;
+          if (returnRoute.success && returnRoute.points && returnRoute.points.length > 0) {
+            totalDistance += returnRoute.distance || 0;
+            totalDuration += returnRoute.duration || 0;
+
+            const lastPoint = allRoutePoints[allRoutePoints.length - 1];
+            const newPoints = returnRoute.points.filter(
+              p => p.lat !== lastPoint.lat || p.lng !== lastPoint.lng
+            );
+            allRoutePoints.push(...newPoints);
           } else {
-            allRoutePoints.push({ lat: start.lat, lng: start.lng, name: '도착지 (출발지)' });
+            console.warn('⚠️ Failed to get return route, using fallback straight line');
+            allRoutePoints.push(start);
+            totalDistance += this.estimateDistance(
+              lastWaypoint.lat,
+              lastWaypoint.lng,
+              start.lat,
+              start.lng
+            ) * 1000;
           }
         }
       }
 
       // 중심점 계산
-      const centerLat = allRoutePoints.reduce((sum, p) => sum + p.lat, 0) / allRoutePoints.length;
-      const centerLng = allRoutePoints.reduce((sum, p) => sum + p.lng, 0) / allRoutePoints.length;
+      const centerLat =
+        allRoutePoints.reduce((sum, p) => sum + p.lat, 0) / allRoutePoints.length;
+      const centerLng =
+        allRoutePoints.reduce((sum, p) => sum + p.lng, 0) / allRoutePoints.length;
 
       console.log(`✅ Route generated: ${allRoutePoints.length} points, ${(totalDistance / 1000).toFixed(1)}km`);
 
@@ -443,528 +466,153 @@ class KakaoMapService {
         duration: `${Math.round(totalDuration / 60)}분`,
         elevation: this.estimateElevation(allRoutePoints) + 'm',
         routeType: 'walking', // 도보 경로
-        pointCount: allRoutePoints.length
       };
     } catch (error) {
-      console.error('Error generating running route:', error);
+      console.error('Error generating running route with Kakao API:', error);
 
       // Fallback: 시작점과 경유지만으로 간단한 경로
-      const allPoints = [start, ...waypoints];
-      if (end.lat !== start.lat || end.lng !== start.lng) {
-        allPoints.push(end);
-      }
-      allPoints.push(start); // 순환
+      const allRoutePoints = [start, ...waypoints, end];
+      const totalDistance = this.estimateTotalDistance(allRoutePoints);
+      const centerLat =
+        allRoutePoints.reduce((sum, p) => sum + p.lat, 0) / allRoutePoints.length;
+      const centerLng =
+        allRoutePoints.reduce((sum, p) => sum + p.lng, 0) / allRoutePoints.length;
 
       return {
-        route: allPoints,        // 경로 포인트 배열
-        waypoints: allPoints,    // waypoints도 유지 (호환성)
-        center: {
-          lat: (start.lat + end.lat) / 2,
-          lng: (start.lng + end.lng) / 2
-        },
-        totalDistance: targetDistance,
-        elevation: '50m',
-        routeType: 'simple'
+        route: allRoutePoints,
+        waypoints: allRoutePoints,
+        center: { lat: centerLat, lng: centerLng },
+        totalDistance: `${totalDistance.toFixed(1)}km`,
+        duration: 'N/A',
+        elevation: this.estimateElevation(allRoutePoints) + 'm',
+        routeType: 'walking',
       };
     }
   }
 
   /**
-   * 코스 근처 오아시스 찾기
-   * @param {Array} routePoints - 경로 포인트 배열
-   * @param {Array} oasisData - 오아시스 후보 데이터
-   * @param {number} maxDistance - 최대 거리 (km)
-   * @returns {Array} 근처 오아시스 배열
-   */
-  findNearbyOasis(routePoints, oasisData, maxDistance = 0.5) {
-    const nearbyOasis = [];
-
-    oasisData.forEach(oasis => {
-      // 각 경로 포인트에 대해 거리 확인
-      const minDistance = Math.min(
-        ...routePoints.map(point =>
-          this.calculateDistance(point.lat, point.lng, oasis.lat, oasis.lng)
-        )
-      );
-
-      if (minDistance <= maxDistance) {
-        nearbyOasis.push({
-          ...oasis,
-          distanceFromRoute: minDistance.toFixed(2)
-        });
-      }
-    });
-
-    return nearbyOasis;
-  }
-
-  /**
-   * 특정 지역의 주요 포인트 가져오기
-   * @param {string} districtId - 지역 ID
-   * @param {string} themeId - 테마 ID
-   * @param {Object} userLocation - 사용자 현재 위치 {lat, lng, name}
-   * @returns {Promise<Array>} 주요 포인트 배열
-   */
-  async getDistrictPoints(districtId, themeId, userLocation = null) {
-    // 사용자 위치가 제공되면 카카오 API로 실제 장소 검색
-    if (userLocation && userLocation.lat && userLocation.lng) {
-      return await this.generatePointsFromLocation(userLocation, districtId, themeId);
-    }
-
-    // 지역별 주요 러닝 포인트 (하드코딩 - MVP용)
-    const points = {
-      haeundae: {
-        beach: [
-          { lat: 35.1631, lng: 129.1635, name: '해운대역' },
-          { lat: 35.1585, lng: 129.1603, name: '해운대 해수욕장 서쪽' },
-          { lat: 35.1589, lng: 129.1650, name: '동백섬 입구' },
-          { lat: 35.1600, lng: 129.1680, name: '미포' },
-          { lat: 35.1631, lng: 129.1635, name: '해운대역 (도착)' }
-        ],
-        'night-view': [
-          { lat: 35.1631, lng: 129.1635, name: '해운대역' },
-          { lat: 35.1620, lng: 129.1670, name: '마린시티' },
-          { lat: 35.1589, lng: 129.1650, name: '동백섬' },
-          { lat: 35.1560, lng: 129.1590, name: '달맞이길 입구' },
-          { lat: 35.1631, lng: 129.1635, name: '해운대역 (도착)' }
-        ]
-      },
-      gwangalli: {
-        beach: [
-          { lat: 35.1532, lng: 129.1189, name: '광안리 해수욕장 시작' },
-          { lat: 35.1540, lng: 129.1200, name: '광안리 중앙' },
-          { lat: 35.1550, lng: 129.1210, name: '민락동 방향' },
-          { lat: 35.1532, lng: 129.1189, name: '광안리 해수욕장 (도착)' }
-        ],
-        'night-view': [
-          { lat: 35.1532, lng: 129.1189, name: '광안리 해수욕장' },
-          { lat: 35.1540, lng: 129.1200, name: '광안대교 뷰포인트' },
-          { lat: 35.1550, lng: 129.1220, name: '민락수변공원' },
-          { lat: 35.1532, lng: 129.1189, name: '광안리 해수욕장 (도착)' }
-        ]
-      },
-      songjeong: {
-        beach: [
-          { lat: 35.1785, lng: 129.2005, name: '송정역' },
-          { lat: 35.1780, lng: 129.2000, name: '송정 해수욕장' },
-          { lat: 35.1790, lng: 129.2010, name: '죽도공원 방향' },
-          { lat: 35.1785, lng: 129.2005, name: '송정역 (도착)' }
-        ]
-      },
-      nampo: {
-        'urban-healing': [
-          { lat: 35.0966, lng: 129.0279, name: '남포동 시작' },
-          { lat: 35.0975, lng: 129.0290, name: '용두산공원' },
-          { lat: 35.0980, lng: 129.0300, name: '광복동' },
-          { lat: 35.0966, lng: 129.0279, name: '남포동 (도착)' }
-        ]
-      }
-    };
-
-    // 기본값
-    const defaultPoints = [
-      { lat: 35.1631, lng: 129.1635, name: '시작점' },
-      { lat: 35.1650, lng: 129.1650, name: '경유지 1' },
-      { lat: 35.1670, lng: 129.1630, name: '경유지 2' },
-      { lat: 35.1631, lng: 129.1635, name: '도착점' }
-    ];
-
-    return points[districtId]?.[themeId] || defaultPoints;
-  }
-
-  /**
-   * 카카오 Local API로 주변 장소 검색
-   * @param {number} lat - 중심 위도
-   * @param {number} lng - 중심 경도
-   * @param {string} category - 카테고리 (CE7: 카페, FD6: 음식점, AT4: 관광명소)
-   * @param {number} radius - 반경 (미터, 최대 20000)
-   * @returns {Promise<Array>} 장소 리스트
-   */
-  async searchNearbyPlaces(lat, lng, category = 'FD6', radius = 1000) {
-    try {
-      const response = await axios.get(`${this.localApiUrl}/search/category.json`, {
-        headers: {
-          'Authorization': `KakaoAK ${this.restApiKey}`
-        },
-        params: {
-          category_group_code: category,
-          x: lng,
-          y: lat,
-          radius: radius,
-          sort: 'distance'
-        }
-      });
-
-      if (response.data.documents && response.data.documents.length > 0) {
-        return response.data.documents.map(place => ({
-          name: place.place_name,
-          lat: parseFloat(place.y),
-          lng: parseFloat(place.x),
-          category: place.category_name,
-          address: place.address_name,
-          distance: place.distance
-        }));
-      }
-      return [];
-    } catch (error) {
-      console.error('Error searching nearby places:', error.message);
-      return [];
-    }
-  }
-
-  /**
-   * 사용자 위치 기반 실제 장소로 코스 포인트 생성 (카카오 API 활용)
-   * @param {Object} userLocation - 사용자 위치 {lat, lng, name}
-   * @param {string} themeId - 테마 ID
-   * @param {number} distanceValue - 거리 (km)
-   * @param {number} variationIndex - 변형 인덱스
-   * @param {Object} markerLimits - 마커 개수 제한 {touristSpots, restaurants, waypoints}
-   * @returns {Promise<Array>} 실제 장소 포인트 배열
-   */
-  /**
-   * 거리 기반 순환 경로 포인트 생성 (경유지 없이 순수 거리로만 생성)
-   * @param {Object} userLocation - 사용자 시작 위치 {lat, lng, name}
+   * 거리 기반 왕복 코스 포인트 생성 (start -> midpoint -> start)
+   * @param {Object} userLocation - 사용자 위치 { lat, lng, name }
    * @param {string} themeId - 테마 ID
    * @param {number} distanceValue - 목표 거리 (km)
-   * @param {number} variationIndex - 경로 변형 인덱스 (0, 1, 2 = 다른 방향)
-   * @param {Object} markerLimits - 마커 제한 (사용 안 함, 하위 호환성 유지)
-   * @returns {Array} 경로 포인트 배열
+   * @param {number} variationIndex - 코스 변형 인덱스 (0,1,2 등)
+   * @param {Object} markerLimits - 마커 제한 정보
+   * @returns {Promise<Array>} 중간 지점 포함한 포인트 배열
    */
   async generatePointsFromLocation(userLocation, themeId, distanceValue = 5.0, variationIndex = 0, markerLimits = null) {
     const startLat = userLocation.lat;
     const startLng = userLocation.lng;
 
-    console.log(`🔍 Generating DISTANCE-BASED route (pure circular)`);
-    console.log(`📏 Target Distance: ${distanceValue}km, Variation: ${variationIndex}`);
+    console.log(`🔍 Generating route variation ${variationIndex} (start -> midpoint -> start)`);
+    console.log(`📏 Target Distance: ${distanceValue}km`);
     console.log(`📍 Start Location: ${startLat}, ${startLng}`);
 
     try {
-      // 거리 기반 순환 경로 생성: 원형 경로를 만들어 정확한 거리 달성
-      // 변형 인덱스에 따라 다른 방향으로 생성 (북쪽, 동쪽, 남쪽 시작)
-
-      const targetDistanceKm = distanceValue;
-      const radiusKm = targetDistanceKm / (2 * Math.PI); // 원의 둘레 = 2πr
+      // 왕복 거리를 고려하여 중간지점까지의 거리 계산 (전체 거리의 절반)
+      const halfDistanceKm = distanceValue / 2;
 
       // 1km = 대략 0.009도 (위도), 0.011도 (경도, 부산 기준)
       const latDegreePerKm = 0.009;
       const lngDegreePerKm = 0.011;
 
-      const radiusLat = radiusKm * latDegreePerKm;
-      const radiusLng = radiusKm * lngDegreePerKm;
+      // variationIndex에 따라 방향 변경
+      const directionOptions = [
+        { name: '북쪽', latFactor: 1, lngFactor: 0 },
+        { name: '동남쪽', latFactor: -0.5, lngFactor: 0.866 },
+        { name: '서남쪽', latFactor: -0.5, lngFactor: -0.866 }
+      ];
 
-      // 변형 인덱스에 따라 다른 시작 각도 설정
-      const angleOffsets = [0, 120, 240]; // 0도(북), 120도(동남), 240도(서남)
-      const startAngle = angleOffsets[variationIndex % 3];
+      const direction = directionOptions[variationIndex % directionOptions.length];
 
-      // 원형 경로 생성 (8개 포인트로 부드러운 원 만들기)
-      const numPoints = 8;
-      const points = [];
+      // 중간 지점 계산
+      const midPointLat = startLat + halfDistanceKm * latDegreePerKm * direction.latFactor;
+      const midPointLng = startLng + halfDistanceKm * lngDegreePerKm * direction.lngFactor;
 
-      // 시작점 추가
-      points.push({
-        lat: startLat,
-        lng: startLng,
-        name: userLocation.name || '출발지',
-        type: 'start'
-      });
+      const points = [
+        {
+          lat: startLat,
+          lng: startLng,
+          name: userLocation.name || '출발지',
+          type: 'start'
+        },
+        {
+          lat: midPointLat,
+          lng: midPointLng,
+          name: `${direction.name} 방향 중간지점`,
+          type: 'midpoint'
+        }
+      ];
 
-      // 원 둘레를 따라 포인트 생성
-      for (let i = 1; i <= numPoints; i++) {
-        const angle = (startAngle + (360 / numPoints) * i) * (Math.PI / 180);
-        const pointLat = startLat + radiusLat * Math.sin(angle);
-        const pointLng = startLng + radiusLng * Math.cos(angle);
-
-        points.push({
-          lat: pointLat,
-          lng: pointLng,
-          name: `경유지 ${i}`,
-          type: 'waypoint'
-        });
-      }
-
-      // 마지막에 시작점으로 돌아오기
-      points.push({
-        lat: startLat,
-        lng: startLng,
-        name: userLocation.name || '도착지',
-        type: 'end'
-      });
-
-      console.log(`✅ Generated ${points.length} points for circular route`);
-      console.log(`   Radius: ${radiusKm.toFixed(2)}km, Start Angle: ${startAngle}°`);
+      console.log(`✅ Generated route to ${direction.name} direction`);
+      console.log(`   Start: (${startLat.toFixed(5)}, ${startLng.toFixed(5)})`);
+      console.log(`   Midpoint: (${midPointLat.toFixed(5)}, ${midPointLng.toFixed(5)})`);
 
       return points;
     } catch (error) {
       console.error('Error generating distance-based points:', error);
-      return this.generateFallbackDistanceBasedPoints(userLocation, distanceValue, variationIndex);
+      // Fallback: 간단한 직선 경로
+      return [
+        { lat: startLat, lng: startLng, name: userLocation.name || '출발지', type: 'start' },
+        { lat: startLat + 0.01, lng: startLng + 0.01, name: '중간지점', type: 'midpoint' }
+      ];
     }
   }
 
   /**
-   * Fallback: 거리 기반 포인트 생성 실패 시 간단한 정사각형 경로
+   * 가장 가까운 POI 찾기 (사용 안 할 수도 있음)
    */
-  generateFallbackDistanceBasedPoints(userLocation, distanceValue, variationIndex = 0) {
-    const startLat = userLocation.lat;
-    const startLng = userLocation.lng;
+  findClosestPlace(places, targetDistance) {
+    if (!places || places.length === 0) return null;
 
-    // 정사각형 경로: 각 변이 전체 거리의 1/4
-    const sideLength = distanceValue / 4;
-    const latOffset = sideLength * 0.009;
-    const lngOffset = sideLength * 0.011;
+    const target = targetDistance * 1000; // km -> m
+    let bestPlace = null;
+    let bestDiff = Infinity;
 
-    // 변형에 따라 시작 방향 변경
-    const directions = [
-      // Variation 0: 북쪽 -> 동쪽 -> 남쪽 -> 서쪽
-      [
-        { lat: startLat + latOffset, lng: startLng },
-        { lat: startLat + latOffset, lng: startLng + lngOffset },
-        { lat: startLat, lng: startLng + lngOffset }
-      ],
-      // Variation 1: 동쪽 -> 남쪽 -> 서쪽 -> 북쪽
-      [
-        { lat: startLat, lng: startLng + lngOffset },
-        { lat: startLat - latOffset, lng: startLng + lngOffset },
-        { lat: startLat - latOffset, lng: startLng }
-      ],
-      // Variation 2: 남쪽 -> 서쪽 -> 북쪽 -> 동쪽
-      [
-        { lat: startLat - latOffset, lng: startLng },
-        { lat: startLat - latOffset, lng: startLng - lngOffset },
-        { lat: startLat, lng: startLng - lngOffset }
-      ]
-    ];
-
-    const waypoints = directions[variationIndex % 3];
-
-    return [
-      { lat: startLat, lng: startLng, name: userLocation.name || '출발지', type: 'start' },
-      ...waypoints.map((wp, i) => ({ ...wp, name: `경유지 ${i + 1}`, type: 'waypoint' })),
-      { lat: startLat, lng: startLng, name: userLocation.name || '도착지', type: 'end' }
-    ];
-  }
-
-  /**
-   * 가장 가까운 장소 찾기
-   * @param {Object} target - 대상 장소 {lat, lng}
-   * @param {Array} places - 검색할 장소 배열
-   * @returns {Object|null} 가장 가까운 장소
-   */
-  findClosestPlace(target, places) {
-    if (places.length === 0) return null;
-
-    let closest = places[0];
-    let minDistance = this.calculateDistance(target.lat, target.lng, closest.lat, closest.lng);
-
-    places.forEach(place => {
-      const distance = this.calculateDistance(target.lat, target.lng, place.lat, place.lng);
-      if (distance < minDistance) {
-        minDistance = distance;
-        closest = place;
-      }
-    });
-
-    return closest;
-  }
-
-  /**
-   * 다양한 방향의 장소 선택 (순환 코스를 위해)
-   * @param {Array} places - 장소 배열
-   * @param {number} centerLat - 중심 위도
-   * @param {number} centerLng - 중심 경도
-   * @param {number} count - 선택할 장소 수
-   * @param {number} variationIndex - 변형 인덱스 (다른 경로 생성용)
-   * @returns {Array} 선택된 장소
-   */
-  selectDiversePlaces(places, centerLat, centerLng, count = 3, variationIndex = 0) {
-    if (places.length <= count) {
-      return places;
-    }
-
-    // 각 장소의 방향 계산 (북, 남, 동, 서 등)
-    const placesWithAngle = places.map(place => {
-      const angle = Math.atan2(place.lat - centerLat, place.lng - centerLng);
-      return { ...place, angle };
-    });
-
-    // 방향별로 정렬
-    placesWithAngle.sort((a, b) => a.angle - b.angle);
-
-    // 균등하게 분산된 장소 선택 (variationIndex로 시작 오프셋 조정)
-    const selected = [];
-    const step = Math.floor(placesWithAngle.length / count);
-    const offset = variationIndex * Math.floor(step / 3); // 변형마다 약간씩 다른 시작점
-
-    for (let i = 0; i < count; i++) {
-      const index = (i * step + offset) % placesWithAngle.length;
-      if (index < placesWithAngle.length) {
-        selected.push(placesWithAngle[index]);
+    for (const place of places) {
+      const distance = parseFloat(place.distance || 0);
+      const diff = Math.abs(distance - target);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestPlace = place;
       }
     }
 
-    return selected;
+    return bestPlace;
   }
 
   /**
-   * Fallback: 장소 검색 실패시 패턴 기반 포인트 생성
+   * 두 좌표 간 대략적인 거리(km) 계산 (Haversine 간략 버전)
    */
-  generateFallbackPoints(userLocation, themeId) {
-    const startLat = userLocation.lat;
-    const startLng = userLocation.lng;
-
-    const patterns = {
-      beach: [
-        { offset: 0.005, dir: 'east', name: '해변 방향' },
-        { offset: 0.007, dir: 'north', name: '산책로' },
-        { offset: 0.005, dir: 'west', name: '공원' }
-      ],
-      'night-view': [
-        { offset: 0.006, dir: 'north', name: '언덕' },
-        { offset: 0.008, dir: 'east', name: '전망대' },
-        { offset: 0.005, dir: 'south', name: '야경 포인트' }
-      ],
-      'urban-healing': [
-        { offset: 0.004, dir: 'north', name: '카페 거리' },
-        { offset: 0.006, dir: 'east', name: '공원' },
-        { offset: 0.004, dir: 'south', name: '쇼핑몰' }
-      ],
-      'view-food': [
-        { offset: 0.005, dir: 'east', name: '맛집 거리' },
-        { offset: 0.007, dir: 'north', name: '전통시장' },
-        { offset: 0.005, dir: 'west', name: '카페' }
-      ]
-    };
-
-    const pattern = patterns[themeId] || patterns['view-food'];
-    const points = [{ lat: startLat, lng: startLng, name: userLocation.name || '출발지' }];
-
-    let currentLat = startLat;
-    let currentLng = startLng;
-
-    pattern.forEach((step) => {
-      const directionOffsets = {
-        'north': { lat: step.offset, lng: 0 },
-        'south': { lat: -step.offset, lng: 0 },
-        'east': { lat: 0, lng: step.offset },
-        'west': { lat: 0, lng: -step.offset }
-      };
-
-      const offset = directionOffsets[step.dir] || { lat: 0, lng: 0 };
-      currentLat += offset.lat;
-      currentLng += offset.lng;
-
-      points.push({
-        lat: currentLat,
-        lng: currentLng,
-        name: step.name
-      });
-    });
-
-    return points;
-  }
-
-  /**
-   * 거리 기반 포인트 조정
-   * @param {Array} points - 원본 포인트
-   * @param {string} targetDistance - 목표 거리 (예: '10km')
-   * @param {Object} userLocation - 사용자 위치 (옵션)
-   * @returns {Array} 조정된 포인트
-   */
-  adjustPointsForDistance(points, targetDistance, userLocation = null) {
-    // 간단 구현: 목표 거리에 따라 중간 포인트 추가/제거
-    const distanceValue = parseFloat(targetDistance);
-
-    if (distanceValue >= 10) {
-      // 10km 이상: 더 많은 경유지 추가 (더 세밀한 경로)
-      const extendedPoints = [];
-      points.forEach((point, idx) => {
-        extendedPoints.push(point);
-        if (idx < points.length - 1) {
-          // 두 개의 중간 포인트 추가 (더 자연스러운 걷기 경로)
-          const nextPoint = points[idx + 1];
-          const latDiff = nextPoint.lat - point.lat;
-          const lngDiff = nextPoint.lng - point.lng;
-
-          extendedPoints.push({
-            lat: point.lat + latDiff * 0.33,
-            lng: point.lng + lngDiff * 0.33,
-            name: `경유지 ${idx + 1}-A`
-          });
-          extendedPoints.push({
-            lat: point.lat + latDiff * 0.67,
-            lng: point.lng + lngDiff * 0.67,
-            name: `경유지 ${idx + 1}-B`
-          });
-        }
-      });
-      return extendedPoints;
-    } else if (distanceValue >= 5) {
-      // 5km 이상: 중간 포인트 1개 추가
-      const extendedPoints = [];
-      points.forEach((point, idx) => {
-        extendedPoints.push(point);
-        if (idx < points.length - 1) {
-          const nextPoint = points[idx + 1];
-          const midLat = (point.lat + nextPoint.lat) / 2;
-          const midLng = (point.lng + nextPoint.lng) / 2;
-          extendedPoints.push({
-            lat: midLat,
-            lng: midLng,
-            name: `경유지 ${idx + 1}`
-          });
-        }
-      });
-      return extendedPoints;
-    } else if (distanceValue <= 3) {
-      // 3km 이하: 포인트 줄이기
-      return points.filter((_, idx) => idx % 2 === 0 || idx === points.length - 1);
-    }
-
-    return points;
-  }
-
-  /**
-   * 두 지점 간 거리 계산 (Haversine formula)
-   */
-  calculateDistance(lat1, lng1, lat2, lng2) {
-    const R = 6371; // 지구 반경 (km)
-    const dLat = this.toRad(lat2 - lat1);
-    const dLng = this.toRad(lng2 - lng1);
-
-    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-              Math.cos(this.toRad(lat1)) * Math.cos(this.toRad(lat2)) *
-              Math.sin(dLng / 2) * Math.sin(dLng / 2);
-
+  estimateDistance(lat1, lng1, lat2, lng2) {
+    const R = 6371; // 지구 반지름 (km)
+    const dLat = (lat2 - lat1) * (Math.PI / 180);
+    const dLng = (lng2 - lng1) * (Math.PI / 180);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(lat1 * (Math.PI / 180)) *
+        Math.cos(lat2 * (Math.PI / 180)) *
+        Math.sin(dLng / 2) ** 2;
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     return R * c;
   }
 
-  toRad(degrees) {
-    return degrees * (Math.PI / 180);
-  }
-
   /**
-   * 고도 변화 추정 (간단 버전)
+   * 고도(대략적인 값) 추정 (현재는 단순 상수 반환 또는 경로 길이 기반)
    */
   estimateElevation(points) {
-    // MVP: 해변은 평탄, 도심은 약간 경사, 야경 코스는 경사 있음
-    const elevationMap = {
-      beach: 30,
-      'urban-healing': 50,
-      'night-view': 80,
-      'view-food': 60
-    };
-
-    // 기본값
-    return 45;
+    if (!points || points.length === 0) return 0;
+    // TODO: 향후 실제 고도 API 연동
+    return Math.round(points.length / 10);
   }
 
   /**
-   * 경로 총 거리 계산
+   * 전체 경로의 총 거리(km) 추정
    */
-  calculateRouteDistance(points) {
+  estimateTotalDistance(points) {
+    if (!points || points.length < 2) return 0;
     let total = 0;
     for (let i = 0; i < points.length - 1; i++) {
-      total += this.calculateDistance(
+      total += this.estimateDistance(
         points[i].lat,
         points[i].lng,
         points[i + 1].lat,
@@ -972,6 +620,252 @@ class KakaoMapService {
       );
     }
     return total;
+  }
+
+  /**
+   * 순환 경로 생성 (출발지 = 도착지)
+   * @param {Object} startLocation - 시작 위치 {lat, lng, name}
+   * @param {number} targetDistance - 목표 거리 (km)
+   * @param {number} variationIndex - 코스 변형 인덱스 (0, 1, 2)
+   * @returns {Object} {route, waypoints, actualDistance}
+   */
+  async generateCircularRoute(startLocation, targetDistance, variationIndex = 0) {
+    const startLat = startLocation.lat;
+    const startLng = startLocation.lng;
+
+    console.log(`\n🎯 목표 거리 ${targetDistance.toFixed(1)}km 왕복 경로 생성 (코스 ${variationIndex + 1})`);
+
+    try {
+      // 각 코스마다 다른 방향 설정
+      const randomAngles = [45, 135, 225, 315, 90, 180, 270, 0];
+      const baseAngle = randomAngles[variationIndex % randomAngles.length];
+      const angleVariation = (Math.random() - 0.5) * 30;
+      const finalAngle = (baseAngle + angleVariation) * Math.PI / 180;
+
+      // 2개의 경유지만 설정
+      const waypoints = [];
+      const halfDistance = targetDistance / 3; // 3등분 (출발-경유1-경유2-출발)
+
+      console.log(`🔍 2개의 경유지 검색 중...`);
+
+      // 경유지 1: 목표 방향의 1/3 지점
+      const wp1Lat = startLat + (halfDistance / 111) * Math.cos(finalAngle);
+      const wp1Lng = startLng + (halfDistance / (111 * Math.cos(startLat * Math.PI / 180))) * Math.sin(finalAngle);
+
+      // 경유지 2: 목표 방향의 2/3 지점 (약간 옆으로)
+      const wp2Angle = finalAngle + (Math.PI / 6); // 30도 옆
+      const wp2Lat = startLat + (halfDistance * 2 / 111) * Math.cos(wp2Angle);
+      const wp2Lng = startLng + (halfDistance * 2 / (111 * Math.cos(startLat * Math.PI / 180))) * Math.sin(wp2Angle);
+
+      // 실제 장소 검색 시도
+      const categories = ['CE7', 'CS2']; // 카페, 편의점
+
+      for (let i = 0; i < 2; i++) {
+        const wpLat = i === 0 ? wp1Lat : wp2Lat;
+        const wpLng = i === 0 ? wp1Lng : wp2Lng;
+
+        try {
+          const category = categories[i % categories.length];
+          const places = await this.searchNearbyPlaces(wpLat, wpLng, category, 300);
+
+          if (places && places.length > 0) {
+            const randomPlace = places[Math.floor(Math.random() * Math.min(3, places.length))];
+            waypoints.push({
+              lat: parseFloat(randomPlace.y),
+              lng: parseFloat(randomPlace.x),
+              name: randomPlace.place_name
+            });
+            console.log(`  ✅ 경유지 ${i + 1}: ${randomPlace.place_name}`);
+          } else {
+            waypoints.push({
+              lat: wpLat,
+              lng: wpLng,
+              name: `경유지 ${i + 1}`
+            });
+            console.log(`  📍 경유지 ${i + 1}: 좌표 기반`);
+          }
+        } catch (err) {
+          waypoints.push({
+            lat: wpLat,
+            lng: wpLng,
+            name: `경유지 ${i + 1}`
+          });
+        }
+      }
+
+      // 카카오 Directions API로 실제 도로 경로 생성
+      console.log('🗺️ 카카오 Directions API로 도로 경로 생성 중...');
+
+      const routeResult = await this.getWalkingRoute(
+        startLocation,
+        startLocation, // 순환이므로 출발지=도착지
+        waypoints
+      );
+
+      if (routeResult.success && routeResult.points && routeResult.points.length > 10) {
+        console.log(`✅ API 경로: ${routeResult.points.length}개 포인트, ${(routeResult.distance / 1000).toFixed(1)}km`);
+        return {
+          route: routeResult.points,
+          waypoints: waypoints,
+          actualDistance: (routeResult.distance / 1000).toFixed(1)
+        };
+      }
+
+      // API 실패 시 Fallback
+      console.log('⚠️ API 실패, Fallback 사용');
+      const routePoints = [];
+      let totalDistance = 0;
+
+      routePoints.push({ lat: startLat, lng: startLng });
+      let currentPoint = startLocation;
+      const allPoints = [...waypoints, startLocation];
+
+      for (let i = 0; i < allPoints.length; i++) {
+        const nextPoint = allPoints[i];
+        const segmentRoute = await this.getWalkingRouteFallback(currentPoint, nextPoint, []);
+
+        if (segmentRoute.success && segmentRoute.points) {
+          const newPoints = segmentRoute.points.slice(1);
+          routePoints.push(...newPoints);
+          totalDistance += segmentRoute.distance || 0;
+        }
+
+        currentPoint = nextPoint;
+      }
+
+      const actualDistance = (totalDistance / 1000).toFixed(1);
+      console.log(`✅ Fallback 경로: 총 ${routePoints.length}개 포인트, ${actualDistance}km\n`);
+
+      return {
+        route: routePoints,
+        waypoints: waypoints,
+        actualDistance: actualDistance
+      };
+    } catch (error) {
+      console.error('❌ 경로 생성 실패:', error.message);
+      return this.generateFallbackCircularRoute(startLocation, targetDistance, variationIndex);
+    }
+  }
+
+  /**
+   * 카카오 Local API로 주변 장소 검색
+   */
+  async searchNearbyPlaces(lat, lng, category, radius = 1000) {
+    try {
+      const response = await axios.get(`${this.localApiUrl}/search/category.json`, {
+        headers: {
+          Authorization: `KakaoAK ${this.restApiKey}`
+        },
+        params: {
+          category_group_code: category,
+          x: lng,
+          y: lat,
+          radius: radius,
+          size: 15
+        }
+      });
+
+      return response.data.documents || [];
+    } catch (error) {
+      console.error('장소 검색 실패:', error.message);
+      return [];
+    }
+  }
+
+  /**
+   * Fallback: 두 지점 사이를 부드럽게 연결하는 경로 생성
+   * @param {Object} origin - 출발지 { lat, lng }
+   * @param {Object} destination - 목적지 { lat, lng }
+   * @param {Array} waypoints - 경유지 (사용하지 않음)
+   * @returns {Promise<Object>} 경로 정보
+   */
+  async getWalkingRouteFallback(origin, destination, waypoints = []) {
+    try {
+      console.log('🔧 Fallback: 상세한 경로 생성 중...');
+      const allPoints = [];
+      allPoints.push({ lat: origin.lat, lng: origin.lng });
+
+      let currentPoint = origin;
+      const allWaypoints = waypoints.length > 0 ? waypoints : [];
+      allWaypoints.push(destination);
+
+      allWaypoints.forEach(nextPoint => {
+        const latDiff = nextPoint.lat - currentPoint.lat;
+        const lngDiff = nextPoint.lng - currentPoint.lng;
+        const numPoints = 100; // 부드러운 곡선을 위해 100개 포인트
+
+        for (let i = 1; i <= numPoints; i++) {
+          const ratio = i / numPoints;
+          const lat = currentPoint.lat + latDiff * ratio;
+          const lng = currentPoint.lng + lngDiff * ratio;
+          allPoints.push({ lat, lng });
+        }
+        currentPoint = nextPoint;
+      });
+
+      // 거리 계산
+      let totalDistance = 0;
+      for (let i = 1; i < allPoints.length; i++) {
+        const prev = allPoints[i - 1];
+        const curr = allPoints[i];
+        totalDistance += this.estimateDistance(prev.lat, prev.lng, curr.lat, curr.lng);
+      }
+
+      const duration = Math.round((totalDistance / 5) * 60); // 5km/h 기준 분 단위
+
+      console.log(`✅ Fallback 경로: ${allPoints.length}개 포인트, ${totalDistance.toFixed(2)}km`);
+
+      return {
+        success: true,
+        distance: totalDistance * 1000, // meters
+        duration: duration,
+        points: allPoints
+      };
+    } catch (error) {
+      console.error('❌ Fallback 경로 생성 실패:', error.message);
+      return { success: false, points: [], distance: 0, duration: 0 };
+    }
+  }
+
+  /**
+   * Fallback: 상세한 원형 경로 생성
+   */
+  generateFallbackCircularRoute(startLocation, targetDistance, variationIndex = 0) {
+    console.log('🔧 Fallback 모드: 상세한 원형 경로 생성 중...');
+
+    const startLat = startLocation.lat;
+    const startLng = startLocation.lng;
+    const baseAngle = variationIndex * 120;
+    const radiusKm = targetDistance / (2 * Math.PI);
+    const numPoints = 100; // 부드러운 곡선을 위해 많은 포인트 생성
+
+    const points = [];
+    for (let i = 0; i <= numPoints; i++) {
+      const angle = (baseAngle + (i * 360 / numPoints)) * Math.PI / 180;
+      const latOffset = (radiusKm / 111) * Math.cos(angle);
+      const lngOffset = (radiusKm / (111 * Math.cos(startLat * Math.PI / 180))) * Math.sin(angle);
+
+      points.push({
+        lat: startLat + latOffset,
+        lng: startLng + lngOffset
+      });
+    }
+
+    // 시작점으로 돌아오기
+    points.push({
+      lat: startLat,
+      lng: startLng
+    });
+
+    const actualDistance = this.estimateTotalDistance(points);
+
+    console.log(`✅ Fallback 경로 생성: ${points.length}개 포인트, ${actualDistance.toFixed(1)}km`);
+
+    return {
+      route: points,
+      waypoints: [],
+      actualDistance: actualDistance.toFixed(1)
+    };
   }
 }
 

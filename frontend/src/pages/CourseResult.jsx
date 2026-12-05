@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import './CourseResult.css';
 import runwaveLogo from "../../image/image.png";
-import image212 from "../../image/image-212.png";
-import imageA from "../../image/a.png";
-import imageB from "../../image/b.png";
+import image212 from "../../image/212.png";
+import imageA from "../../image/image-removebg-preview (1).png";
+import imageB from "../../image/a.png";
 import { runningAPI } from '../services/api';
 
 export const CourseResult = () => {
@@ -277,6 +277,14 @@ export const CourseResult = () => {
       bounds.extend(startPosition);
     }
 
+    // 코스별 색상 설정 (A: 주황, B: 파랑, C: 초록)
+    const courseColors = [
+      '#FF784C', // 코스 A: 주황색
+      '#4C9AFF', // 코스 B: 파란색
+      '#36B37E'  // 코스 C: 초록색
+    ];
+    const courseColor = courseColors[courseIndex % 3];
+
     // 경로 그리기
     if (course.route && course.route.length > 0) {
       const linePath = course.route.map(point =>
@@ -285,10 +293,10 @@ export const CourseResult = () => {
 
       const polyline = new window.kakao.maps.Polyline({
         path: linePath,
-        strokeWeight: 6,
-        strokeColor: '#ff784c',
-        strokeOpacity: 0.9,
-        strokeStyle: 'solid'
+        strokeWeight: 3, // 더 얇게
+        strokeColor: courseColor,
+        strokeOpacity: 0.7,
+        strokeStyle: 'shortdot' // 작은 점선
       });
 
       polyline.setMap(map);
@@ -297,7 +305,7 @@ export const CourseResult = () => {
       // 경로 포인트를 bounds에 추가
       linePath.forEach(point => bounds.extend(point));
 
-      console.log(`✅ 코스 ${courseIndex + 1} 경로: ${linePath.length}개 포인트`);
+      console.log(`✅ 코스 ${courseIndex + 1} 경로: ${linePath.length}개 포인트 (색상: ${courseColor})`);
     } else if (course.waypoints && course.waypoints.length > 0) {
       // route가 없으면 waypoints만으로 직선 경로 표시
       const linePath = course.waypoints.map(wp =>
@@ -307,7 +315,7 @@ export const CourseResult = () => {
       const polyline = new window.kakao.maps.Polyline({
         path: linePath,
         strokeWeight: 6,
-        strokeColor: '#ff784c',
+        strokeColor: courseColor,
         strokeOpacity: 0.9,
         strokeStyle: 'dashed' // 직선 경로는 점선으로 표시
       });
@@ -318,15 +326,38 @@ export const CourseResult = () => {
       // waypoints를 bounds에 추가
       linePath.forEach(point => bounds.extend(point));
 
-      console.log(`✅ 코스 ${courseIndex + 1} 경유지: ${linePath.length}개 포인트 (점선)`);
+      console.log(`✅ 코스 ${courseIndex + 1} 경유지: ${linePath.length}개 포인트 (점선, 색상: ${courseColor})`);
     }
 
-    // ✅ 오아시스(waypoints) 마커는 더 이상 찍지 않고,
-    //    지도의 bounds 계산에만 사용
+    // 경유지(실제 장소) 마커 표시
       if (course.waypoints && course.waypoints.length > 0) {
-        course.waypoints.forEach(waypoint => {
+        course.waypoints.forEach((waypoint, wpIndex) => {
           const position = new window.kakao.maps.LatLng(waypoint.lat, waypoint.lng);
           bounds.extend(position);
+
+          // 경유지 마커 생성
+          const marker = new window.kakao.maps.Marker({
+            map: map,
+            position: position,
+            title: waypoint.name || `경유지 ${wpIndex + 1}`
+          });
+
+          markersRef.current.push(marker);
+
+          // 인포윈도우 생성 (장소 이름 표시)
+          const infowindow = new window.kakao.maps.InfoWindow({
+            content: `<div style="padding:5px;font-size:12px;text-align:center;min-width:100px;">
+                        <b>${waypoint.name || `경유지 ${wpIndex + 1}`}</b>
+                      </div>`,
+            removable: false
+          });
+
+          // 마커 클릭 시 인포윈도우 표시
+          window.kakao.maps.event.addListener(marker, 'click', function() {
+            infowindow.open(map, marker);
+          });
+
+          console.log(`  📍 경유지 ${wpIndex + 1}: ${waypoint.name || '이름 없음'}`);
         });
       }
 
@@ -405,7 +436,7 @@ export const CourseResult = () => {
       {/* 제목 */}
       <div className="page-title">
         <div className="step-label">Step3</div>
-        <div className="step-description">Course Recommendation</div>
+        <div className="step-description">경로 추천</div>
       </div>
 
       {/* 카카오맵 */}
@@ -471,7 +502,7 @@ export const CourseResult = () => {
           </div>
           <div className="nav-tab">
             <img src={imageB} alt="Log" className="nav-icon" />
-            <div className="nav-label">OASIS</div>
+            <div className="nav-label">LOG</div>
           </div>
         </div>
       </div>

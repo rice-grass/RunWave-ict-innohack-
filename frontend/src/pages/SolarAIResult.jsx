@@ -1,9 +1,9 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import './OasisMatching.css';
 import runwaveLogo from '../../image/image.png';
-import image212 from '../../image/image-212.png';
-import imageA from '../../image/a.png';
-import imageB from '../../image/b.png';
+import image212 from '../../image/212.png';
+import imageA from '../../image/o.png';
+import imageB from '../../image/icon_Log_Orange.png';
 
 const formatTime = (ms) => {
   const totalSec = Math.floor(ms / 1000);
@@ -123,23 +123,17 @@ const SolarAIResult = () => {
         >
           📋 복사하기
         </button>
-        <button
-          className="start-running-button"
-          style={{ marginTop: '10px', backgroundColor: '#667eea' }}
-          onClick={() => navigate('/course-result')}
-        >
-          🏃 새 러닝 시작하기
-        </button>
+
       </div>
 
       {/* 하단 네비게이션 */}
       <div className="bottom-nav">
         <div className="nav-tabs">
-          <div className="nav-tab" onClick={() => navigate('/course-result')}>
+          <div className="nav-tab active" onClick={() => navigate('/course-result')}>
             <img src={image212} alt="Run" className="nav-icon" />
             <div className="nav-label">RUN</div>
           </div>
-          <div className="nav-tab">
+          <div className="nav-tab active">
             <img src={imageA} alt="Oasis" className="nav-icon" />
             <div className="nav-label">OASIS</div>
           </div>
